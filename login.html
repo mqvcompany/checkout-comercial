@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Hub Check-out Comercial · Outsider School</title>
+<link rel="stylesheet" href="shared/theme.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="shared/cadeiras.js"></script>
+<script src="shared/supabase.js"></script>
+</head>
+<body>
+
+<div class="login-screen">
+  <div class="login-card">
+    <div class="login-mark">🎯</div>
+    <div class="login-title">Hub Check-out Comercial</div>
+    <div class="login-sub">Outsider School</div>
+
+    <form id="formLogin" class="flex-col gap-4 mt-6" autocomplete="on">
+      <div class="field">
+        <label class="field__label" for="email">E-mail</label>
+        <input type="email" id="email" required autocomplete="email" placeholder="seu.email@outsiderschool.com.br"/>
+      </div>
+      <div class="field">
+        <label class="field__label" for="senha">Senha</label>
+        <input type="password" id="senha" required autocomplete="current-password"/>
+      </div>
+      <div id="erro" class="field__error"></div>
+      <button class="btn btn--primary btn--block btn--lg" type="submit" id="btnEntrar">Entrar</button>
+    </form>
+
+    <div class="mt-4 text-xs muted text-center">
+      Usuários cadastrados no Hub Indicadores 2026 — MQV V2 entram aqui com o mesmo e-mail e senha.
+    </div>
+  </div>
+</div>
+
+<script>
+(async function autoRedirect() {
+  // Se já estiver logado, redireciona conforme o role.
+  const user = await window.Auth.currentUser();
+  if (user) {
+    const p = await window.Auth.profile();
+    if (window.Auth.isAdmin(p)) window.location.href = 'admin.html';
+    else window.location.href = 'colaborador.html';
+  }
+})();
+
+document.getElementById('formLogin').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = document.getElementById('email').value.trim();
+  const senha = document.getElementById('senha').value;
+  const erro = document.getElementById('erro');
+  const btn = document.getElementById('btnEntrar');
+  erro.textContent = '';
+  btn.disabled = true; btn.textContent = 'Entrando…';
+
+  try {
+    await window.Auth.signIn(email, senha);
+    const p = await window.Auth.profile();
+    window.location.href = window.Auth.isAdmin(p) ? 'admin.html' : 'colaborador.html';
+  } catch (err) {
+    erro.textContent = err?.message?.includes('Invalid') ? 'E-mail ou senha inválidos.' : (err?.message || 'Não foi possível entrar.');
+    btn.disabled = false; btn.textContent = 'Entrar';
+  }
+});
+</script>
+
+</body>
+</html>

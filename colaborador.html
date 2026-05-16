@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Check-out diário · Hub Comercial · Outsider</title>
+<link rel="stylesheet" href="shared/theme.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="shared/cadeiras.js"></script>
+<script src="shared/supabase.js"></script>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- Sidebar -->
+  <aside class="app__nav">
+    <div class="app__brand">
+      <div class="app__brand-mark">🎯</div>
+      <div class="app__brand-text">
+        <strong>Hub Check-out</strong>
+        <span>Comercial</span>
+      </div>
+    </div>
+
+    <div class="nav-item is-active" data-view="dia">📝 Check-out de hoje</div>
+    <div class="nav-item" data-view="historico">📅 Meu histórico (30d)</div>
+
+    <div class="nav-section">Cadeira</div>
+    <div id="cadeiraSwitch" class="flex-col gap-2"></div>
+
+    <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px">
+      <div id="userchipMini" class="userchip" style="margin-top:var(--s-6)"></div>
+      <button class="btn btn--ghost btn--sm" id="btnSair">Sair</button>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="app__main">
+
+    <!-- VIEW: DIA -->
+    <section id="viewDia">
+      <div class="topbar">
+        <div>
+          <h1 id="diaTitulo">Check-out de hoje</h1>
+          <p id="diaSubtitulo" class="muted">Carregando…</p>
+        </div>
+        <div class="flex gap-3">
+          <div class="field" style="min-width:160px">
+            <label class="field__label" for="dataInput">Data</label>
+            <input type="date" id="dataInput"/>
+          </div>
+        </div>
+      </div>
+
+      <!-- KPI bar (4 totais rápidos do dia) -->
+      <div class="grid-4 mb-6">
+        <div class="stat"><div class="stat__label">Total preenchido</div><div class="stat__value" id="kpiTotal">0</div><div class="stat__delta" id="kpiTotalLabel">indicadores</div></div>
+        <div class="stat"><div class="stat__label">Cadeira</div><div class="stat__value" id="kpiCadeira">—</div><div class="stat__delta">você está preenchendo</div></div>
+        <div class="stat"><div class="stat__label">Data de referência</div><div class="stat__value" id="kpiData">—</div><div class="stat__delta">dia útil</div></div>
+        <div class="stat"><div class="stat__label">Status</div><div class="stat__value" id="kpiStatus" style="font-size:18px">Aguardando</div><div class="stat__delta" id="kpiStatusLabel">salve para concluir o dia</div></div>
+      </div>
+
+      <!-- Form (indicadores) -->
+      <div id="formIndicadores" class="card card--flush mb-4">
+        <div style="padding:18px 22px;border-bottom:1px solid var(--border-subtle)">
+          <div class="font-semibold">Indicadores do dia</div>
+          <div class="text-sm muted">Preencha os números do dia. Pode salvar quantas vezes quiser — o último valor prevalece.</div>
+        </div>
+        <div id="fieldsHost" style="padding:18px 22px"></div>
+      </div>
+
+      <!-- Observação -->
+      <div class="card mb-6">
+        <div class="font-semibold mb-2">📝 Observação do dia (opcional)</div>
+        <textarea id="observacao" rows="3" placeholder="Algo que aconteceu no dia que precisa ficar registrado? Cancelamentos, leads ruins, oportunidade que apareceu…"></textarea>
+      </div>
+
+      <div class="flex" style="justify-content:flex-end;gap:8px">
+        <button class="btn btn--ghost" id="btnLimpar">Limpar campos</button>
+        <button class="btn btn--primary btn--lg" id="btnSalvar">💾 Salvar check-out</button>
+      </div>
+    </section>
+
+    <!-- VIEW: HISTORICO -->
+    <section id="viewHistorico" class="hidden">
+      <div class="topbar">
+        <div>
+          <h1>Meu histórico</h1>
+          <p class="muted">Últimos 30 dias na cadeira atual.</p>
+        </div>
+      </div>
+      <div class="card card--flush">
+        <div class="table-wrap">
+          <table class="tbl" id="tblHist">
+            <thead></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+// ─── Estado ─────────────────────────────────────────────────────────────────
+const state = {
+  profile: null,
+  cadeirasDisponiveis: [],   // ids
+  cargo: null,               // id ativo
+  data: null,                // 'YYYY-MM-DD'
+  values: {},
+  observacao: ''
+};
+
+function toast(msg, tipo) {
+  const el = document.getElementById('toast');
+  el.className = 'toast' + (tipo ? ' toast--' + tipo : '');
+  el.textContent = msg;
+  requestAnimationFrame(() => el.classList.add('is-visible'));
+  setTimeout(() => el.classList.remove('is-visible'), 2800);
+}
+
+// ─── Boot ───────────────────────────────────────────────────────────────────
+(async function init() {
+  const user = await window.Auth.currentUser();
+  if (!user) { window.location.href = 'login.html'; return; }
+  state.profile = await window.Auth.profile();
+
+  // Admin tem opção de ir pro admin.html — mas pode preencher aqui também
+  document.getElementById('userchipMini').innerHTML = `
+    <div class="userchip__avatar">${(state.profile.full_name||state.profile.email||'?').slice(0,1).toUpperCase()}</div>
+    <div><div class="userchip__name">${state.profile.full_name || state.profile.email}</div><div class="userchip__role">${state.profile.cargos?.join(' · ') || 'Comercial'}</div></div>
+  `;
+
+  state.cadeirasDisponiveis = window.Auth.cadeirasDoUsuario(state.profile);
+  if (!state.cadeirasDisponiveis.length) {
+    // fallback: mostra TODAS as cadeiras (caso o cargo no profile ainda não esteja mapeado).
+    state.cadeirasDisponiveis = window.CADEIRAS.map(c => c.id);
+  }
+  renderCadeiraSwitch();
+
+  state.cargo = state.cadeirasDisponiveis[0];
+  state.data = window.fmt.hoje();
+  document.getElementById('dataInput').value = state.data;
+  document.getElementById('dataInput').max = state.data;
+  document.getElementById('dataInput').min = window.fmt.diasAtras(60);
+
+  renderForm();
+  carregarDia();
+
+  // Eventos
+  document.getElementById('dataInput').addEventListener('change', (e) => { state.data = e.target.value; carregarDia(); });
+  document.getElementById('btnSalvar').addEventListener('click', salvar);
+  document.getElementById('btnLimpar').addEventListener('click', () => { state.values = {}; renderForm(); recalcKPIs(); });
+  document.getElementById('btnSair').addEventListener('click', async () => { await window.Auth.signOut(); window.location.href = 'login.html'; });
+
+  document.querySelectorAll('.nav-item[data-view]').forEach(el => {
+    el.addEventListener('click', () => switchView(el.dataset.view));
+  });
+})();
+
+function renderCadeiraSwitch() {
+  const host = document.getElementById('cadeiraSwitch');
+  host.innerHTML = '';
+  state.cadeirasDisponiveis.forEach(id => {
+    const c = window.CADEIRAS_BY_ID[id];
+    const btn = document.createElement('div');
+    btn.className = 'nav-item' + (id === state.cargo ? ' is-active' : '');
+    btn.innerHTML = `${c.icon} <span>${c.label}</span>`;
+    btn.onclick = () => {
+      state.cargo = id;
+      state.values = {};
+      renderCadeiraSwitch();
+      renderForm();
+      carregarDia();
+      if (!document.getElementById('viewHistorico').classList.contains('hidden')) renderHistorico();
+    };
+    host.appendChild(btn);
+  });
+}
+
+function renderForm() {
+  const cadeira = window.CADEIRAS_BY_ID[state.cargo];
+  document.getElementById('kpiCadeira').textContent = cadeira ? cadeira.icon + ' ' + cadeira.label : '—';
+  document.getElementById('kpiData').textContent = window.fmt.brData(state.data);
+  document.getElementById('diaSubtitulo').textContent =
+    `Cadeira ${cadeira.label} · ${cadeira.fields.length} indicadores · ${window.fmt.brData(state.data)}`;
+
+  // Agrupa por "group" se houver
+  const host = document.getElementById('fieldsHost');
+  host.innerHTML = '';
+  const groups = {};
+  cadeira.fields.forEach(f => { (groups[f.group || ''] = groups[f.group || ''] || []).push(f); });
+
+  Object.entries(groups).forEach(([gname, fields]) => {
+    if (gname) {
+      const h = document.createElement('div');
+      h.className = 'flex mb-3 mt-4';
+      h.innerHTML = `<span class="badge">${gname}</span><span class="text-xs muted">${fields.length} indicadores</span>`;
+      host.appendChild(h);
+    }
+    const grid = document.createElement('div');
+    grid.className = 'grid-3';
+    fields.forEach(f => {
+      const v = state.values[f.id] ?? '';
+      const fld = document.createElement('div');
+      fld.className = 'field';
+      fld.innerHTML = `
+        <label class="field__label" for="f-${f.id}">${f.icon} ${f.label}</label>
+        <input type="number" inputmode="decimal" step="${f.type === 'currency' ? '0.01' : '1'}" min="0" id="f-${f.id}" data-fid="${f.id}" value="${v}"/>
+      `;
+      grid.appendChild(fld);
+    });
+    host.appendChild(grid);
+  });
+
+  // Observação
+  document.getElementById('observacao').value = state.observacao || '';
+
+  // Listeners
+  host.querySelectorAll('input[data-fid]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      state.values[inp.dataset.fid] = inp.value === '' ? 0 : Number(inp.value);
+      recalcKPIs();
+    });
+  });
+
+  recalcKPIs();
+}
+
+function recalcKPIs() {
+  const preenchidos = Object.values(state.values).filter(v => Number(v) > 0).length;
+  const total = Object.keys(state.values).length || window.CADEIRAS_BY_ID[state.cargo].fields.length;
+  document.getElementById('kpiTotal').textContent = preenchidos;
+  document.getElementById('kpiTotalLabel').textContent = `de ${total} indicadores preenchidos`;
+
+  const totalCadeira = window.CADEIRAS_BY_ID[state.cargo].fields.length;
+  if (preenchidos === 0) {
+    document.getElementById('kpiStatus').textContent = '⏳ Em aberto';
+    document.getElementById('kpiStatusLabel').textContent = 'comece preenchendo os campos';
+  } else if (preenchidos < totalCadeira) {
+    document.getElementById('kpiStatus').textContent = '📝 Parcial';
+    document.getElementById('kpiStatusLabel').textContent = 'salve quando concluir o dia';
+  } else {
+    document.getElementById('kpiStatus').textContent = '✅ Pronto p/ salvar';
+    document.getElementById('kpiStatusLabel').textContent = 'todos os campos preenchidos';
+  }
+}
+
+async function carregarDia() {
+  try {
+    const r = await window.Checkout.lerDia({ userId: state.profile.id, cargo: state.cargo, data: state.data });
+    state.values = r.values;
+    state.observacao = r.observacao;
+    renderForm();
+  } catch (e) {
+    console.warn(e);
+    toast('Falha ao carregar dia: ' + e.message, 'danger');
+  }
+}
+
+async function salvar() {
+  const btn = document.getElementById('btnSalvar');
+  btn.disabled = true; btn.textContent = 'Salvando…';
+  try {
+    const obs = document.getElementById('observacao').value;
+    const cadeira = window.CADEIRAS_BY_ID[state.cargo];
+    // garante todos os campos no objeto (default 0)
+    cadeira.fields.forEach(f => { if (state.values[f.id] === undefined) state.values[f.id] = 0; });
+
+    await window.Checkout.salvarDia({
+      user: state.profile,
+      cargo: state.cargo,
+      data: state.data,
+      values: state.values,
+      observacao: obs
+    });
+    toast('✅ Check-out salvo!', 'success');
+    recalcKPIs();
+  } catch (e) {
+    console.error(e);
+    toast('Falha ao salvar: ' + e.message, 'danger');
+  } finally {
+    btn.disabled = false; btn.textContent = '💾 Salvar check-out';
+  }
+}
+
+// ─── Histórico ──────────────────────────────────────────────────────────────
+async function renderHistorico() {
+  const cadeira = window.CADEIRAS_BY_ID[state.cargo];
+  const rows = await window.Checkout.historicoUsuario({
+    userId: state.profile.id,
+    cargo: state.cargo,
+    dataInicio: window.fmt.diasAtras(30),
+    dataFim: window.fmt.hoje()
+  });
+  const tbl = document.getElementById('tblHist');
+
+  // pivota: 1 linha por data com colunas dos indicadores
+  const datas = [...new Set(rows.map(r => r.data))].sort().reverse();
+  const indicadores = cadeira.fields;
+
+  tbl.querySelector('thead').innerHTML = `
+    <tr>
+      <th>Data</th>
+      ${indicadores.map(i => `<th class="num">${i.icon} ${i.label}</th>`).join('')}
+    </tr>
+  `;
+
+  if (!datas.length) {
+    tbl.querySelector('tbody').innerHTML = `<tr><td colspan="${indicadores.length + 1}" class="muted text-center" style="padding:24px">Sem registros nos últimos 30 dias.</td></tr>`;
+    return;
+  }
+
+  tbl.querySelector('tbody').innerHTML = datas.map(d => {
+    const valoresDia = {};
+    rows.filter(r => r.data === d).forEach(r => valoresDia[r.indicador_id] = r.valor);
+    return `<tr>
+      <td><strong>${window.fmt.brData(d)}</strong></td>
+      ${indicadores.map(i => `<td class="num">${window.fmt.brNumero(valoresDia[i.id] || 0, i.type === 'currency' ? 2 : 0)}</td>`).join('')}
+    </tr>`;
+  }).join('');
+}
+
+function switchView(view) {
+  document.querySelectorAll('.nav-item[data-view]').forEach(el => el.classList.toggle('is-active', el.dataset.view === view));
+  document.getElementById('viewDia').classList.toggle('hidden', view !== 'dia');
+  document.getElementById('viewHistorico').classList.toggle('hidden', view !== 'historico');
+  if (view === 'historico') renderHistorico();
+}
+</script>
+
+</body>
+</html>

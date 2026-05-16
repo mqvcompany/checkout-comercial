@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Admin · Hub Check-out Comercial · Outsider</title>
+<link rel="stylesheet" href="shared/theme.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="shared/cadeiras.js"></script>
+<script src="shared/supabase.js"></script>
+</head>
+<body>
+
+<div class="app">
+
+  <aside class="app__nav">
+    <div class="app__brand">
+      <div class="app__brand-mark">🎯</div>
+      <div class="app__brand-text">
+        <strong>Hub Check-out</strong>
+        <span>Comercial · Admin</span>
+      </div>
+    </div>
+
+    <div class="nav-item is-active" data-view="dashboard">📊 Consolidado</div>
+    <div class="nav-item" data-view="ranking">🏆 Ranking</div>
+    <div class="nav-item" data-view="pendencias">⏳ Pendências do dia</div>
+    <div class="nav-item" data-view="detalhe">🔎 Detalhamento</div>
+    <div class="nav-item" data-view="metas">🎯 Metas</div>
+
+    <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px">
+      <div id="userchipMini" class="userchip" style="margin-top:var(--s-6)"></div>
+      <button class="btn btn--ghost btn--sm" id="btnSair">Sair</button>
+    </div>
+  </aside>
+
+  <main class="app__main">
+
+    <!-- Filtros globais -->
+    <div class="card mb-6" style="padding:16px 18px">
+      <div class="flex" style="flex-wrap:wrap;gap:16px;align-items:flex-end">
+        <div class="field" style="min-width:160px;flex:0">
+          <label class="field__label">Período</label>
+          <select id="fPeriodo">
+            <option value="hoje">Hoje</option>
+            <option value="semana">Semana atual</option>
+            <option value="mes" selected>Mês atual</option>
+            <option value="custom">Personalizado…</option>
+          </select>
+        </div>
+        <div class="field hidden" id="fCustomWrap" style="min-width:280px;flex:0">
+          <label class="field__label">De / Até</label>
+          <div class="flex gap-2">
+            <input type="date" id="fDe"/><input type="date" id="fAte"/>
+          </div>
+        </div>
+        <div class="field" style="min-width:200px;flex:0">
+          <label class="field__label">Cadeira</label>
+          <select id="fCargo">
+            <option value="">Todas</option>
+            <option value="closer">🎯 Closer</option>
+            <option value="sdr">📞 SDR</option>
+            <option value="social">💬 Social Seller</option>
+            <option value="inside_sales">☎️ Inside Sales</option>
+          </select>
+        </div>
+        <div class="field" style="min-width:240px;flex:1">
+          <label class="field__label">Pessoa</label>
+          <select id="fPessoa"><option value="">Todas</option></select>
+        </div>
+        <div class="flex gap-2">
+          <button class="btn btn--ghost btn--sm" id="btnRefresh">↻ Atualizar</button>
+          <button class="btn btn--ghost btn--sm" id="btnExport">⬇ CSV</button>
+        </div>
+      </div>
+      <div id="periodoLabel" class="text-xs muted mt-2"></div>
+    </div>
+
+    <!-- VIEW: DASHBOARD -->
+    <section id="viewDashboard">
+      <div class="grid-4 mb-6">
+        <div class="stat"><div class="stat__label">Vendas</div><div class="stat__value" id="kpiVendas">—</div><div class="stat__delta">closer + inside</div></div>
+        <div class="stat"><div class="stat__label">Agendamentos</div><div class="stat__value" id="kpiAgend">—</div><div class="stat__delta">todas as cadeiras</div></div>
+        <div class="stat"><div class="stat__label">Leads gerados</div><div class="stat__value" id="kpiLeads">—</div><div class="stat__delta">SDR + Social Seller</div></div>
+        <div class="stat"><div class="stat__label">Receita Inside</div><div class="stat__value" id="kpiReceita">—</div><div class="stat__delta">soma "Valor Vendido"</div></div>
+      </div>
+
+      <div class="grid-2 mb-6">
+        <div class="card">
+          <div class="flex-between mb-3">
+            <div>
+              <div class="card__title">Consolidado por indicador</div>
+              <div class="card__subtitle">Soma do período · filtra pela cadeira escolhida</div>
+            </div>
+            <span class="badge" id="badgePeriodo">—</span>
+          </div>
+          <div class="table-wrap">
+            <table class="tbl" id="tblConsolidado">
+              <thead><tr><th>Indicador</th><th class="num">Realizado</th><th class="num">Meta</th><th class="num">% Ating.</th><th>Status</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card__title">Distribuição por cadeira</div>
+          <div class="card__subtitle mb-3">Quantidade total preenchida no período</div>
+          <canvas id="chartCadeiras" height="220"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: RANKING -->
+    <section id="viewRanking" class="hidden">
+      <div class="card">
+        <div class="card__title">Ranking de performance</div>
+        <div class="card__subtitle mb-4">Ordenado pela soma do período. Use o filtro de cadeira pra focar.</div>
+        <div class="table-wrap">
+          <table class="tbl" id="tblRanking">
+            <thead></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: PENDENCIAS -->
+    <section id="viewPendencias" class="hidden">
+      <div class="card">
+        <div class="card__title">Quem ainda não fez check-out hoje?</div>
+        <div class="card__subtitle mb-4">Listagem das pessoas comerciais com cargo mapeado que NÃO têm nenhum lançamento na data atual.</div>
+        <div id="pendenciasHost"></div>
+      </div>
+    </section>
+
+    <!-- VIEW: DETALHE -->
+    <section id="viewDetalhe" class="hidden">
+      <div class="card card--flush">
+        <div style="padding:18px 22px;border-bottom:1px solid var(--border-subtle)" class="flex-between">
+          <div>
+            <div class="font-semibold">Detalhamento linha-a-linha</div>
+            <div class="text-sm muted">Cada registro = 1 indicador preenchido por 1 pessoa em 1 dia.</div>
+          </div>
+          <span class="badge" id="badgeQtd">—</span>
+        </div>
+        <div class="table-wrap">
+          <table class="tbl" id="tblDetalhe">
+            <thead><tr><th>Data</th><th>Pessoa</th><th>Cadeira</th><th>Indicador</th><th>Grupo</th><th class="num">Valor</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: METAS -->
+    <section id="viewMetas" class="hidden">
+      <div class="card mb-4">
+        <div class="flex-between mb-3">
+          <div>
+            <div class="card__title">Metas por cadeira/indicador</div>
+            <div class="card__subtitle">Define a meta padrão da cadeira (todas as pessoas) ou individual. Escopo: diária / semanal / mensal / anual.</div>
+          </div>
+          <button class="btn btn--primary btn--sm" id="btnNovaMeta">+ Nova meta</button>
+        </div>
+        <div class="table-wrap">
+          <table class="tbl" id="tblMetas">
+            <thead><tr><th>Cadeira</th><th>Indicador</th><th>Escopo</th><th class="num">Valor</th><th>Pessoa</th><th>Vigência</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- Modal nova meta -->
+<div id="modalMeta" class="hidden" style="position:fixed;inset:0;background:var(--bg-overlay);display:grid;place-items:center;z-index:1000;padding:24px">
+  <div class="card" style="max-width:520px;width:100%">
+    <div class="flex-between mb-4">
+      <div class="card__title">Nova meta</div>
+      <button class="btn btn--ghost btn--sm" onclick="document.getElementById('modalMeta').classList.add('hidden')">✕</button>
+    </div>
+    <div class="grid-2">
+      <div class="field"><label class="field__label">Cadeira</label>
+        <select id="mCargo"><option value="closer">🎯 Closer</option><option value="sdr">📞 SDR</option><option value="social">💬 Social Seller</option><option value="inside_sales">☎️ Inside Sales</option></select>
+      </div>
+      <div class="field"><label class="field__label">Indicador</label>
+        <select id="mIndicador"></select>
+      </div>
+      <div class="field"><label class="field__label">Escopo</label>
+        <select id="mEscopo"><option value="diaria">Diária</option><option value="semanal">Semanal</option><option value="mensal" selected>Mensal</option><option value="anual">Anual</option></select>
+      </div>
+      <div class="field"><label class="field__label">Valor da meta</label>
+        <input type="number" min="0" step="0.01" id="mValor"/>
+      </div>
+      <div class="field"><label class="field__label">Pessoa (vazio = todos do cargo)</label>
+        <select id="mPessoa"><option value="">— todos do cargo —</option></select>
+      </div>
+      <div class="field"><label class="field__label">Início vigência</label>
+        <input type="date" id="mVigInicio"/>
+      </div>
+    </div>
+    <div class="flex" style="justify-content:flex-end;margin-top:16px;gap:8px">
+      <button class="btn btn--ghost" onclick="document.getElementById('modalMeta').classList.add('hidden')">Cancelar</button>
+      <button class="btn btn--primary" id="btnSalvarMeta">Salvar meta</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const state = {
+  profile: null,
+  rows: [],     // lançamentos do período
+  metas: [],
+  pessoas: [],
+  data: { de: null, ate: null }
+};
+
+function toast(msg, tipo) {
+  const el = document.getElementById('toast');
+  el.className = 'toast' + (tipo ? ' toast--' + tipo : '');
+  el.textContent = msg;
+  requestAnimationFrame(() => el.classList.add('is-visible'));
+  setTimeout(() => el.classList.remove('is-visible'), 2800);
+}
+
+(async function init() {
+  const user = await window.Auth.currentUser();
+  if (!user) { window.location.href = 'login.html'; return; }
+  state.profile = await window.Auth.profile();
+
+  if (!window.Auth.isAdmin(state.profile)) {
+    toast('Acesso restrito a admins/gestores.', 'danger');
+    setTimeout(() => window.location.href = 'colaborador.html', 1500);
+    return;
+  }
+
+  document.getElementById('userchipMini').innerHTML = `
+    <div class="userchip__avatar">${(state.profile.full_name||state.profile.email||'?').slice(0,1).toUpperCase()}</div>
+    <div><div class="userchip__name">${state.profile.full_name || state.profile.email}</div><div class="userchip__role">Admin · Gestor</div></div>
+  `;
+
+  // Eventos
+  document.getElementById('btnSair').addEventListener('click', async () => { await window.Auth.signOut(); window.location.href = 'login.html'; });
+  document.getElementById('fPeriodo').addEventListener('change', onPeriodoChange);
+  document.getElementById('fDe').addEventListener('change', () => carregar());
+  document.getElementById('fAte').addEventListener('change', () => carregar());
+  document.getElementById('fCargo').addEventListener('change', () => { renderTudo(); });
+  document.getElementById('fPessoa').addEventListener('change', () => { renderTudo(); });
+  document.getElementById('btnRefresh').addEventListener('click', () => carregar());
+  document.getElementById('btnExport').addEventListener('click', exportarCSV);
+
+  document.querySelectorAll('.nav-item[data-view]').forEach(el => {
+    el.addEventListener('click', () => switchView(el.dataset.view));
+  });
+
+  document.getElementById('btnNovaMeta').addEventListener('click', abrirModalMeta);
+  document.getElementById('mCargo').addEventListener('change', refreshMetaIndicadores);
+  document.getElementById('btnSalvarMeta').addEventListener('click', salvarMeta);
+
+  onPeriodoChange();
+})();
+
+function switchView(view) {
+  document.querySelectorAll('.nav-item[data-view]').forEach(el => el.classList.toggle('is-active', el.dataset.view === view));
+  ['Dashboard','Ranking','Pendencias','Detalhe','Metas'].forEach(v => {
+    document.getElementById('view' + v).classList.toggle('hidden', v.toLowerCase() !== view);
+  });
+  if (view === 'pendencias') renderPendencias();
+  if (view === 'metas') renderMetas();
+}
+
+function onPeriodoChange() {
+  const p = document.getElementById('fPeriodo').value;
+  document.getElementById('fCustomWrap').classList.toggle('hidden', p !== 'custom');
+  let de, ate = window.fmt.hoje();
+  if (p === 'hoje') de = ate;
+  else if (p === 'semana') de = window.fmt.inicioSemana();
+  else if (p === 'mes') de = window.fmt.inicioMes();
+  else {
+    de = document.getElementById('fDe').value || window.fmt.inicioMes();
+    ate = document.getElementById('fAte').value || window.fmt.hoje();
+  }
+  document.getElementById('fDe').value = de;
+  document.getElementById('fAte').value = ate;
+  state.data = { de, ate };
+  document.getElementById('periodoLabel').textContent = `Período: ${window.fmt.brData(de)} → ${window.fmt.brData(ate)}`;
+  carregar();
+}
+
+async function carregar() {
+  state.data = { de: document.getElementById('fDe').value, ate: document.getElementById('fAte').value };
+  document.getElementById('periodoLabel').textContent = `Período: ${window.fmt.brData(state.data.de)} → ${window.fmt.brData(state.data.ate)}`;
+
+  try {
+    const [rows, metas] = await Promise.all([
+      window.Checkout.todosLancamentos({ cargo: '', dataInicio: state.data.de, dataFim: state.data.ate }),
+      window.Checkout.metas({})
+    ]);
+    state.rows = rows;
+    state.metas = metas;
+    // popula lista de pessoas
+    const pessoas = [...new Map(rows.map(r => [r.user_id, r.user_name || r.user_email])).entries()];
+    state.pessoas = pessoas;
+    const sel = document.getElementById('fPessoa');
+    const cur = sel.value;
+    sel.innerHTML = '<option value="">Todas</option>' + pessoas.map(([id, nome]) => `<option value="${id}">${nome}</option>`).join('');
+    sel.value = cur;
+
+    renderTudo();
+  } catch (e) {
+    console.error(e);
+    toast('Falha ao carregar: ' + e.message, 'danger');
+  }
+}
+
+function rowsFiltrados() {
+  const cargo = document.getElementById('fCargo').value;
+  const pessoa = document.getElementById('fPessoa').value;
+  return state.rows.filter(r => (!cargo || r.cargo === cargo) && (!pessoa || r.user_id === pessoa));
+}
+
+function renderTudo() {
+  renderKPIs();
+  renderConsolidado();
+  renderRanking();
+  renderDetalhe();
+  renderChartCadeiras();
+}
+
+function renderKPIs() {
+  const rows = rowsFiltrados();
+  const soma = (ind, cargos) => rows.filter(r => (!cargos || cargos.includes(r.cargo)) && r.indicador_id === ind).reduce((s, r) => s + Number(r.valor), 0);
+
+  const vendasCloser = soma('vendas', ['closer']);
+  const vendasIS = soma('vendas', ['inside_sales']);
+  const agendamentos = rows.filter(r => r.indicador_id.startsWith('agendamentos')).reduce((s, r) => s + Number(r.valor), 0);
+  const leadsInsta = soma('leads_insta', ['social']);
+  const leadsWhats = soma('leads_whats', ['social']);
+  const leadsSDR = rows.filter(r => r.cargo === 'sdr' && r.indicador_id.startsWith('leads_')).reduce((s, r) => s + Number(r.valor), 0);
+  const receita = soma('valor_vendido', ['inside_sales']);
+
+  document.getElementById('kpiVendas').textContent = window.fmt.brNumero(vendasCloser + vendasIS);
+  document.getElementById('kpiAgend').textContent = window.fmt.brNumero(agendamentos);
+  document.getElementById('kpiLeads').textContent = window.fmt.brNumero(leadsInsta + leadsWhats + leadsSDR);
+  document.getElementById('kpiReceita').textContent = window.fmt.brMoeda(receita);
+}
+
+function renderConsolidado() {
+  const cargo = document.getElementById('fCargo').value;
+  document.getElementById('badgePeriodo').textContent = cargo ? window.CADEIRAS_BY_ID[cargo].label : 'Todas as cadeiras';
+  const rows = rowsFiltrados();
+
+  // Define quais indicadores listar (se cargo escolhido, usa os daquele cargo; senão, lista todos agrupados)
+  let indicadores;
+  if (cargo) {
+    indicadores = window.CADEIRAS_BY_ID[cargo].fields.map(f => ({ cargo, id: f.id, label: f.label, icon: f.icon, type: f.type }));
+  } else {
+    indicadores = [];
+    window.CADEIRAS.forEach(c => c.fields.forEach(f => indicadores.push({ cargo: c.id, id: f.id, label: `[${c.label}] ${f.label}`, icon: f.icon, type: f.type })));
+  }
+
+  const tbody = document.querySelector('#tblConsolidado tbody');
+  if (!indicadores.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted text-center" style="padding:24px">Sem dados.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = indicadores.map(i => {
+    const realizado = rows.filter(r => r.cargo === i.cargo && r.indicador_id === i.id).reduce((s, r) => s + Number(r.valor), 0);
+    const meta = encontrarMeta(i.cargo, i.id);
+    const ating = meta ? (realizado / meta * 100) : null;
+    const status = !meta ? '<span class="badge">sem meta</span>' : (ating >= 100 ? '<span class="badge badge--success">atingida</span>' : ating >= 70 ? '<span class="badge badge--warn">em risco</span>' : '<span class="badge badge--danger">abaixo</span>');
+    const fmt = v => window.fmt.brNumero(v, i.type === 'currency' ? 2 : 0);
+    return `<tr>
+      <td>${i.icon} ${i.label}</td>
+      <td class="num">${fmt(realizado)}</td>
+      <td class="num">${meta ? fmt(meta) : '—'}</td>
+      <td class="num">${ating !== null ? window.fmt.brNumero(ating, 0) + '%' : '—'}</td>
+      <td>${status}</td>
+    </tr>`;
+  }).join('');
+}
+
+function encontrarMeta(cargo, indicador) {
+  // Pega a meta mensal mais recente que vale para o cargo+indicador (sem user_id = global)
+  const m = state.metas.find(m => m.cargo === cargo && m.indicador_id === indicador && !m.user_id && m.escopo === 'mensal');
+  return m ? Number(m.valor) : null;
+}
+
+function renderRanking() {
+  const cargo = document.getElementById('fCargo').value;
+  const rows = rowsFiltrados();
+
+  // Agrupa por user_id
+  const map = new Map();
+  rows.forEach(r => {
+    const key = r.user_id;
+    if (!map.has(key)) map.set(key, { user_id: r.user_id, user_name: r.user_name || r.user_email, total: 0, vendas: 0, agendamentos: 0, leads: 0, valor: 0, dias: new Set() });
+    const a = map.get(key);
+    a.total += Number(r.valor);
+    a.dias.add(r.data);
+    if (r.indicador_id === 'vendas') a.vendas += Number(r.valor);
+    if (r.indicador_id.startsWith('agendamentos')) a.agendamentos += Number(r.valor);
+    if (r.cargo === 'sdr' && r.indicador_id.startsWith('leads_')) a.leads += Number(r.valor);
+    if (r.cargo === 'social' && (r.indicador_id === 'leads_insta' || r.indicador_id === 'leads_whats')) a.leads += Number(r.valor);
+    if (r.indicador_id === 'valor_vendido') a.valor += Number(r.valor);
+  });
+
+  const arr = [...map.values()].sort((a, b) => {
+    if (cargo === 'closer' || cargo === 'inside_sales') return b.vendas - a.vendas;
+    if (cargo === 'sdr' || cargo === 'social') return b.leads - a.leads;
+    return b.total - a.total;
+  });
+
+  const tbl = document.getElementById('tblRanking');
+  tbl.querySelector('thead').innerHTML = `<tr>
+    <th style="width:60px">#</th><th>Pessoa</th><th class="num">Dias preenchidos</th><th class="num">Vendas</th><th class="num">Agendamentos</th><th class="num">Leads</th><th class="num">Valor (R$)</th>
+  </tr>`;
+  if (!arr.length) {
+    tbl.querySelector('tbody').innerHTML = `<tr><td colspan="7" class="muted text-center" style="padding:24px">Sem dados no período.</td></tr>`;
+    return;
+  }
+  tbl.querySelector('tbody').innerHTML = arr.map((a, i) => `
+    <tr>
+      <td><strong>${i + 1}º</strong></td>
+      <td>${a.user_name}</td>
+      <td class="num">${a.dias.size}</td>
+      <td class="num">${window.fmt.brNumero(a.vendas)}</td>
+      <td class="num">${window.fmt.brNumero(a.agendamentos)}</td>
+      <td class="num">${window.fmt.brNumero(a.leads)}</td>
+      <td class="num">${window.fmt.brMoeda(a.valor)}</td>
+    </tr>
+  `).join('');
+}
+
+async function renderPendencias() {
+  // Lista profiles ativos com cargo comercial e quem NÃO preencheu hoje
+  const hoje = window.fmt.hoje();
+  const { data: profs } = await window.supa.from('profiles').select('id, full_name, email, cargos, status').eq('status', 'ativo');
+  if (!profs) { document.getElementById('pendenciasHost').innerHTML = '<div class="muted">Sem profiles.</div>'; return; }
+  const comerciais = profs
+    .map(p => {
+      const ids = (Array.isArray(p.cargos) ? p.cargos : []).map(c => window.CARGO_TO_CADEIRA(c)).filter(Boolean);
+      return ids.length ? { p, cargos: [...new Set(ids)] } : null;
+    })
+    .filter(Boolean);
+
+  const { data: lancHoje } = await window.supa.from('checkout_comercial_lancamentos').select('user_id, cargo').eq('data', hoje);
+  const preencheu = new Set((lancHoje || []).map(r => `${r.user_id}|${r.cargo}`));
+
+  const pendentes = [];
+  comerciais.forEach(({ p, cargos }) => {
+    cargos.forEach(c => {
+      if (!preencheu.has(`${p.id}|${c}`)) pendentes.push({ p, cargo: c });
+    });
+  });
+
+  const host = document.getElementById('pendenciasHost');
+  if (!pendentes.length) {
+    host.innerHTML = '<div class="badge badge--success">✅ Todo mundo preencheu hoje</div>';
+    return;
+  }
+
+  host.innerHTML = `<div class="grid-2">` + pendentes.map(({ p, cargo }) => {
+    const c = window.CADEIRAS_BY_ID[cargo];
+    return `<div class="card" style="padding:14px 16px">
+      <div class="flex-between">
+        <div>
+          <div class="font-medium">${p.full_name || p.email}</div>
+          <div class="text-xs muted">${c.icon} ${c.label}</div>
+        </div>
+        <span class="badge badge--warn">pendente</span>
+      </div>
+    </div>`;
+  }).join('') + `</div>`;
+}
+
+function renderDetalhe() {
+  const rows = rowsFiltrados().slice().sort((a, b) => b.data.localeCompare(a.data));
+  document.getElementById('badgeQtd').textContent = `${rows.length} registros`;
+  const tbody = document.querySelector('#tblDetalhe tbody');
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted text-center" style="padding:24px">Sem dados no período.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(r => {
+    const c = window.CADEIRAS_BY_ID[r.cargo];
+    return `<tr>
+      <td>${window.fmt.brData(r.data)}</td>
+      <td>${r.user_name}</td>
+      <td>${c.icon} ${c.label}</td>
+      <td>${r.indicador_label}</td>
+      <td class="muted">${r.indicador_group || ''}</td>
+      <td class="num">${window.fmt.brNumero(r.valor, Number.isInteger(Number(r.valor)) ? 0 : 2)}</td>
+    </tr>`;
+  }).join('');
+}
+
+let _chartCadeiras;
+function renderChartCadeiras() {
+  const rows = rowsFiltrados();
+  const ctx = document.getElementById('chartCadeiras');
+  const labels = window.CADEIRAS.map(c => c.label);
+  const data = window.CADEIRAS.map(c => rows.filter(r => r.cargo === c.id).reduce((s, r) => s + Number(r.valor), 0));
+  if (_chartCadeiras) _chartCadeiras.destroy();
+  _chartCadeiras = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels,
+      datasets: [{
+        data,
+        backgroundColor: ['#0A0A0B', '#5A5E66', '#A6ABB2', '#E8B4A0'],
+        borderColor: '#111114',
+        borderWidth: 2
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { position: 'bottom', labels: { color: '#A6ABB2', font: { size: 11 } } }
+      },
+      cutout: '60%'
+    }
+  });
+}
+
+function exportarCSV() {
+  const rows = rowsFiltrados();
+  if (!rows.length) { toast('Sem dados pra exportar.', 'warn'); return; }
+  const header = ['data','pessoa','email','cadeira','indicador','grupo','valor'];
+  const body = rows.map(r => [r.data, r.user_name, r.user_email, r.cargo, r.indicador_label, r.indicador_group || '', r.valor]);
+  const csv = [header, ...body].map(line => line.map(c => `"${(c ?? '').toString().replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `checkout-comercial_${state.data.de}_${state.data.ate}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ─── Metas ──────────────────────────────────────────────────────────────────
+async function renderMetas() {
+  const metas = await window.Checkout.metas({});
+  state.metas = metas;
+  const tbody = document.querySelector('#tblMetas tbody');
+  if (!metas.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="muted text-center" style="padding:24px">Nenhuma meta cadastrada ainda.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = metas.map(m => {
+    const c = window.CADEIRAS_BY_ID[m.cargo];
+    return `<tr>
+      <td>${c ? c.icon + ' ' + c.label : m.cargo}</td>
+      <td>${m.indicador_label}</td>
+      <td>${m.escopo}</td>
+      <td class="num">${window.fmt.brNumero(m.valor, 2)}</td>
+      <td>${m.user_id ? '<span class="badge">individual</span>' : '<span class="badge">cadeira</span>'}</td>
+      <td>${window.fmt.brData(m.vigencia_inicio)} → ${m.vigencia_fim ? window.fmt.brData(m.vigencia_fim) : '∞'}</td>
+      <td><button class="btn btn--ghost btn--sm" onclick="excluirMeta('${m.id}')">excluir</button></td>
+    </tr>`;
+  }).join('');
+}
+
+async function excluirMeta(id) {
+  if (!confirm('Excluir esta meta?')) return;
+  const { error } = await window.supa.from('checkout_comercial_metas').delete().eq('id', id);
+  if (error) { toast('Erro: ' + error.message, 'danger'); return; }
+  toast('Meta excluída.', 'success');
+  renderMetas();
+}
+
+function abrirModalMeta() {
+  document.getElementById('modalMeta').classList.remove('hidden');
+  document.getElementById('mVigInicio').value = window.fmt.inicioMes();
+  refreshMetaIndicadores();
+  // popula pessoas
+  const sel = document.getElementById('mPessoa');
+  sel.innerHTML = '<option value="">— todos do cargo —</option>' + state.pessoas.map(([id, nome]) => `<option value="${id}">${nome}</option>`).join('');
+}
+
+function refreshMetaIndicadores() {
+  const cargo = document.getElementById('mCargo').value;
+  const cad = window.CADEIRAS_BY_ID[cargo];
+  document.getElementById('mIndicador').innerHTML = cad.fields.map(f => `<option value="${f.id}">${f.icon} ${f.label}</option>`).join('');
+}
+
+async function salvarMeta() {
+  const cargo = document.getElementById('mCargo').value;
+  const indicadorId = document.getElementById('mIndicador').value;
+  const escopo = document.getElementById('mEscopo').value;
+  const valor = Number(document.getElementById('mValor').value || 0);
+  const user_id = document.getElementById('mPessoa').value || null;
+  const vigencia_inicio = document.getElementById('mVigInicio').value || window.fmt.inicioMes();
+  const cad = window.CADEIRAS_BY_ID[cargo];
+  const ind = cad.fields.find(f => f.id === indicadorId);
+
+  if (!valor) { toast('Informe o valor da meta.', 'warn'); return; }
+
+  try {
+    await window.Checkout.salvarMeta({
+      cargo,
+      indicador_id: indicadorId,
+      indicador_label: ind.label,
+      user_id,
+      escopo,
+      valor,
+      vigencia_inicio
+    });
+    toast('Meta salva.', 'success');
+    document.getElementById('modalMeta').classList.add('hidden');
+    renderMetas();
+  } catch (e) {
+    toast('Erro: ' + e.message, 'danger');
+  }
+}
+</script>
+
+</body>
+</html>
